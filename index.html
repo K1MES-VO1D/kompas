@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000">
+<title>Kompas</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:#e6e6ea;font-family:Roboto,system-ui,sans-serif;height:100dvh;overflow:hidden}
+#main{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#wrap{position:relative;width:min(94vw,62dvh)}
+#wrap svg{width:100%;height:auto;display:block;overflow:visible}
+#hdg{position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(48px,16vw,84px);font-weight:300;pointer-events:none}
+.pills{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:18px;min-height:64px}
+.pill{border-radius:16px;padding:6px 16px;font-size:14px;background:#1a1e27;color:#ddd}
+.pill.place{background:#e53935;color:#fff;font-weight:500}
+#dots{position:absolute;bottom:34px;left:0;right:0;display:flex;justify-content:center;gap:6px}
+#dots i{width:8px;height:8px;border-radius:50%;background:#555}#dots i:first-child{background:#fff}
+#open{position:absolute;right:24px;bottom:24px;width:52px;height:52px;border-radius:50%;border:0;background:#1a1e27;color:#ddd;font-size:22px}
+#start{margin-top:20px;padding:14px 28px;border:0;border-radius:24px;background:#2b7cff;color:#fff;font-size:16px}
+#sheet{position:absolute;left:0;right:0;bottom:0;height:68dvh;background:#12151c;border-radius:28px 28px 0 0;padding:10px 16px 24px;overflow-y:auto;transition:transform .3s;z-index:2}
+#sheet.min{transform:translateY(105%)}
+#grab{width:44px;height:5px;border-radius:3px;background:#444;margin:0 auto 12px;cursor:pointer;padding:0;border:0;display:block}
+.coord{background:#2b7cff;color:#fff;border-radius:18px;padding:14px 18px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+.coord small{display:block;font-size:14px;opacity:.9}.coord b{font-size:20px;font-weight:500}
+.row{display:flex;gap:10px;margin-bottom:10px}
+.card{background:#1a1e27;border-radius:16px;padding:12px 16px;flex:1}
+.card small{display:block;color:#aab}.card b{font-size:22px;font-weight:500}
+h3{font-size:16px;font-weight:500;margin:16px 4px 8px;display:flex;justify-content:space-between;align-items:center}
+.add{background:#2b7cff;border:0;color:#fff;border-radius:20px;width:72px;height:36px;font-size:22px}
+.place{display:flex;align-items:center;gap:14px;background:#1a1e27;border-radius:16px;padding:10px 16px;margin-bottom:4px}
+.place .ic{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;color:#fff}
+.place div.t{flex:1}.place small{display:block;color:#aab}
+.place input{width:22px;height:22px;accent-color:#2b7cff}
+.place .del{background:none;border:0;color:#888;font-size:18px}
+label.set{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#1a1e27;border-radius:16px;padding:12px 16px;margin-bottom:4px}
+label.set small{display:block;color:#aab}
+.sw{width:52px;height:30px;accent-color:#2b7cff;flex:none}
+select{background:#222836;color:#fff;border:0;border-radius:8px;padding:8px}
+</style>
+</head>
+<body>
+<div id="main">
+  <div id="wrap">
+    <svg viewBox="-200 -200 400 400">
+      <g id="rot"></g>
+      <polygon points="0,-104 -9,-88 9,-88" fill="#2b7cff"/>
+      <rect x="-3" y="-136" width="6" height="24" rx="2" fill="#2b7cff"/>
+    </svg>
+    <div id="hdg">--°</div>
+  </div>
+  <div class="pills">
+    <div class="pill" id="pillCoords" hidden></div>
+    <div class="pill place" id="pillPlace" hidden></div>
+  </div>
+  <button id="start">Start kompas</button>
+  <div id="dots"><i></i><i></i></div>
+  <button id="open" aria-label="Details">⌃</button>
+</div>
+
+<div id="sheet" class="min">
+  <button id="grab" aria-label="Sluiten"></button>
+  <div class="coord" id="coordCard"><div><small>Coördinaten</small><b id="coords">Locatie zoeken…</b></div><span>›</span></div>
+  <div class="row">
+    <div class="card"><small>Hoogte</small><b id="alt">–</b></div>
+    <div class="card"><small>Magnetisme</small><b id="mag">–</b></div>
+  </div>
+  <h3>Plaatsen <button class="add" id="addPlace">+</button></h3>
+  <div id="places"></div>
+  <h3>Instellingen</h3>
+  <label class="set"><span>Ware noorden<small>Corrigeert voor geomagnetische declinatie (benadering)</small></span><input class="sw" type="checkbox" id="trueNorth"></label>
+  <label class="set"><span>Toon coördinaten<small>Zie je exacte positie in één oogopslag</small></span><input class="sw" type="checkbox" id="showCoords"></label>
+  <label class="set"><span>Eenheden<small>Meetsysteem kiezen</small></span>
+    <select id="units"><option value="imperial">ft</option><option value="metric">m</option></select></label>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+const S = Object.assign({trueNorth:true, showCoords:true, units:'imperial', places:[]},
+  JSON.parse(localStorage.getItem('compass') || '{}'));
+const save = () => localStorage.setItem('compass', JSON.stringify(S));
+const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+const norm = a => (a % 360 + 360) % 360;
+
+let pos = null, heading = null, declination = 0;
+
+const rot = $('rot');
+function el(tag, attrs, parent = rot) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  parent.appendChild(e); return e;
+}
+function polar(r, a) { return [r * Math.sin(rad(a)), -r * Math.cos(rad(a))]; }
+(function buildDial() {
+  for (let a = 0; a < 360; a += 2) {
+    const major = a % 30 === 0;
+    const [x1, y1] = polar(major ? 134 : 140, a), [x2, y2] = polar(152, a);
+    el('line', {x1, y1, x2, y2, stroke: a === 0 ? '#ff3b30' : major ? '#fff' : '#777',
+      'stroke-width': major ? 3.5 : 1.6, 'stroke-linecap': 'round'});
+  }
+  for (let a = 0; a < 360; a += 30) {
+    const [x, y] = polar(172, a);
+    el('text', {x, y, fill: '#777', 'font-size': 14, 'text-anchor': 'middle',
+      'dominant-baseline': 'middle', transform: `rotate(${a} ${x} ${y})`}).textContent = a;
+  }
+  [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(([t, a]) => {
+    const [x, y] = polar(112, a);
+    el('text', {x, y, fill: '#fff', 'font-size': 26, 'font-weight': 500, 'text-anchor': 'middle',
+      'dominant-baseline': 'middle', transform: `rotate(${a} ${x} ${y})`}).textContent = t;
+  });
+  el('g', {id: 'markers'});
+})();
+
+function bearingTo(p) {
+  const f1 = rad(pos.lat), f2 = rad(p.lat), dl = rad(p.lon - pos.lon);
+  const y = Math.sin(dl) * Math.cos(f2);
+  const x = Math.cos(f1) * Math.sin(f2) - Math.sin(f1) * Math.cos(f2) * Math.cos(dl);
+  return norm(deg(Math.atan2(y, x)));
+}
+const fmtAlt = m => S.units === 'imperial' ? (m * 3.28084).toFixed(1) + ' ft' : m.toFixed(1) + ' m';
+function dms(v, p, n) {
+  const h = v >= 0 ? p : n; v = Math.abs(v);
+  const d = Math.floor(v), m = Math.floor((v - d) * 60), s = ((v - d) * 60 - m) * 60;
+  return `${d}°${m}'${s.toFixed(1)}" ${h}`;
+}
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function draw() {
+  const h = heading == null ? 0 : norm(heading + (S.trueNorth ? declination : 0));
+  rot.setAttribute('transform', `rotate(${-h})`);
+  $('hdg').textContent = heading == null ? '--°' : Math.round(h) + '°';
+  $('coordCard').style.display = S.showCoords ? '' : 'none';
+
+  const coordTxt = pos ? `${dms(pos.lat, 'N', 'S')}, ${dms(pos.lon, 'E', 'W')}` : '';
+  if (pos) {
+    $('coords').textContent = coordTxt;
+    $('alt').textContent = pos.alt == null ? '–' : fmtAlt(pos.alt);
+  }
+  $('pillCoords').hidden = !(S.showCoords && pos);
+  $('pillCoords').textContent = coordTxt + (pos && pos.alt != null ? ', ' + fmtAlt(pos.alt) : '');
+
+  const g = $('markers'); g.innerHTML = '';
+  const shown = S.places.filter(p => p.show);
+  if (pos) shown.forEach(p => {
+    const a = bearingTo(p), [x, y] = polar(188, a);
+    const gg = el('g', {transform: `rotate(${a} ${x} ${y})`}, g);
+    el('circle', {cx: x, cy: y, r: 17, fill: p.color}, gg);
+    el('text', {x, y, fill: '#fff', 'font-size': 15, 'text-anchor': 'middle',
+      'dominant-baseline': 'central'}, gg).textContent = p.name[0].toUpperCase();
+    el('line', {x1: polar(134, a)[0], y1: polar(134, a)[1], x2: polar(152, a)[0], y2: polar(152, a)[1],
+      stroke: p.color, 'stroke-width': 4}, g);
+  });
+  const p0 = pos && shown[0];
+  $('pillPlace').hidden = !p0;
+  if (p0) {
+    $('pillPlace').textContent = p0.name + (p0.alt != null ? ', ' + fmtAlt(p0.alt) : '');
+    $('pillPlace').style.background = p0.color;
+  }
+}
+function renderPlaces() {
+  const box = $('places'); box.innerHTML = '';
+  S.places.forEach((p, i) => {
+    const b = pos ? (Math.round(bearingTo(p) * 10) / 10) + '°' : '–';
+    const d = document.createElement('div'); d.className = 'place';
+    d.innerHTML = `<span class="ic" style="background:${p.color}">${esc(p.name[0].toUpperCase())}</span>
+      <div class="t">${esc(p.name)}<small>${p.alt == null ? '–' : fmtAlt(p.alt)}, ${b}</small></div>
+      <input type="checkbox" ${p.show ? 'checked' : ''}><button class="del">✕</button>`;
+    d.querySelector('input').onchange = e => { p.show = e.target.checked; save(); draw(); };
+    d.querySelector('.del').onclick = () => { S.places.splice(i, 1); save(); renderPlaces(); draw(); };
+    box.appendChild(d);
+  });
+}
+
+// Dipool-benadering van de declinatie; geen volledig WMM-model
+function calcDeclination(lat, lon) {
+  const pl = rad(80.7), pn = rad(-72.7), f = rad(lat), l = rad(lon);
+  const y = Math.sin(pn - l) * Math.cos(pl);
+  const x = Math.cos(f) * Math.sin(pl) - Math.sin(f) * Math.cos(pl) * Math.cos(pn - l);
+  return deg(Math.atan2(y, x));
+}
+
+function onOrient(e) {
+  let h = null;
+  if (e.webkitCompassHeading != null) h = e.webkitCompassHeading;
+  else if (e.alpha != null && (e.absolute || e.type === 'deviceorientationabsolute')) h = 360 - e.alpha;
+  if (h == null) return;
+  if (heading != null) { const d = ((h - heading + 540) % 360) - 180; h = heading + d * 0.25; }
+  heading = norm(h); draw();
+}
+async function start() {
+  $('start').remove();
+  if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
+    try { await DeviceOrientationEvent.requestPermission(); } catch (e) {}
+  }
+  window.addEventListener('deviceorientationabsolute', onOrient, true);
+  window.addEventListener('deviceorientation', onOrient, true);
+  if ('Magnetometer' in window) {
+    try {
+      const m = new Magnetometer({frequency: 5});
+      m.onreading = () => { $('mag').textContent = Math.round(Math.hypot(m.x, m.y, m.z)) + ' µT'; };
+      m.start();
+    } catch (e) {}
+  }
+  if (navigator.geolocation) {
+    navigator.geolocation.watchPosition(p => {
+      pos = {lat: p.coords.latitude, lon: p.coords.longitude, alt: p.coords.altitude};
+      declination = calcDeclination(pos.lat, pos.lon);
+      renderPlaces(); draw();
+    }, () => { $('coords').textContent = 'Locatie niet beschikbaar'; },
+    {enableHighAccuracy: true});
+  }
+}
+$('start').onclick = start;
+
+const sheet = $('sheet');
+$('open').onclick = () => sheet.classList.remove('min');
+$('grab').onclick = () => sheet.classList.add('min');
+$('addPlace').onclick = () => {
+  if (!pos) return alert('Wacht tot je locatie bekend is.');
+  const name = prompt('Naam van de plaats?'); if (!name) return;
+  const colors = ['#e53935', '#2e9d4a', '#2b7cff', '#f5a623', '#9c27b0'];
+  S.places.push({name, lat: pos.lat, lon: pos.lon, alt: pos.alt, show: true,
+    color: colors[S.places.length % colors.length]});
+  save(); renderPlaces(); draw();
+};
+[['trueNorth', 'checked'], ['showCoords', 'checked'], ['units', 'value']].forEach(([k, prop]) => {
+  $(k)[prop] = S[k];
+  $(k).onchange = e => { S[k] = e.target[prop]; save(); renderPlaces(); draw(); };
+});
+renderPlaces(); draw();
+</script>
+</body>
+</html>
