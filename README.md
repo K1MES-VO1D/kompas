@@ -2,6 +2,17 @@
 
 Kompas-webapp (HTML/JS) met coördinaten, hoogte, magnetisme, opgeslagen plaatsen en instellingen.
 
+## Android-APK
+
+GitHub Actions bouwt bij elke push naar `main` een APK (Capacitor) en zet die in de release `latest`:
+
+```sh
+curl -fL -o kompas.apk https://github.com/K1MES-VO1D/kompas/releases/download/latest/kompas.apk
+```
+
+Open het bestand op je telefoon om te installeren (sta installatie uit onbekende bronnen toe).
+Het is een debug-gesigneerde APK.
+
 ## Installeren in Termux
 
 ```sh
